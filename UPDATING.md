@@ -26,11 +26,27 @@ Tuition pages update on an academic-year cycle, so most cost changes land in spr
 
 Check this list against data.json whenever the schema changes — it went stale once already during the initial build.
 
-Each program object: `id`, `name`, `university`, `degree`, `category` (direct, adjacent, residential-signal, pathway-signal, absent), `format`, `credits`, `courses`, `totalCost`, `costHigh`, `costNote`, `perCredit`, `costYear`, `deliveryModel`, `launch`, `status` (linked, second-pass, aggregator), `sourceUrl`, `city`, `state`, `admitting`, `notes`, and `topicDepth`, an object keyed by the thirteen subfields with values 0 to 3 or null.
+Each program object: `id`, `name`, `university`, `degree`, `category` (direct, adjacent, residential-signal, pathway-signal, absent), `format`, `credits`, `courses`, `totalCost`, `costHigh`, `costNote`, `costByTier`, `perCredit`, `costYear`, `costSourceUrl`, `deliveryModel`, `launch`, `status` (linked, second-pass, aggregator, unverified), `sourceUrl`, `city`, `state`, `admitting`, `admissionStatus`, `fullTimeFeasible`, `lastVerified`, `notes`, and `topicDepth`, an object keyed by the thirteen subfields with values 0 to 3 or null.
 
 `courses` is a count of courses and is never converted to credits. `costHigh` is a second, higher price tier where the scan gives one, and `costNote` says what the two prices are (for Purdue, "resident table vs higher tier").
 
+`costByTier` lists every published price for a program by name, for example `{"in-state": 16191, "out-of-state": 39836}` for Florida or `{"resident table": 34170, "higher tier": 43770}` for Purdue. Use null when there is only one price. Every value must be a figure that appears in the scan; don't compute a tier the scan doesn't state. `totalCost` stays the single figure the cost views use, normally the lowest tier.
+
+`costSourceUrl` is the page the cost figure came from, when that differs from the program page in `sourceUrl` (a bursar or tuition page, for example). The traceability rule applies to both: the figure traces to `costSourceUrl`, the program facts to `sourceUrl`.
+
+`costYear` is the academic year the cost page names, such as "2026-27". Use the text "not stated" when the official page gives no year, and leave it null only when nobody has checked. The two mean different things.
+
+`status` is the verification tag. "unverified" means the scan couldn't confirm the row's key claim on any official page it read, such as FAU's online status or a program known only from a headline.
+
 `admitting` defaults to true; set it false for programs the scan says are not currently enrolling, and exclude those from cost views and competitor scoring. Category `absent` marks universities checked and found to have no online BME program; those rows stay out of the heatmap and all scoring.
+
+`admissionStatus` says more than `admitting` can: "admitting", "not-admitting", "announced" (approved or open for applications but no cohort running yet, such as Michigan or Auburn), or "unknown". Keep the two consistent: "not-admitting" goes with `admitting: false`, and everything else with `admitting: true`. Absent rows use null for both.
+
+`fullTimeFeasible` is "yes", "no" or "unknown": can a student finish at a full-time pace? JHU EP, Columbia and Yale are part-time by design. This field matters for the question of whether an online program could pull residential applicants.
+
+`lastVerified` is the date (YYYY-MM-DD) a refresh last actually rechecked the row on its official page. Null means the row was carried forward from the September 2026 scan without a recheck. On each monthly refresh, update it only for rows you really rechecked.
+
+New rows start with every `topicDepth` value null until you have rated them yourself. Draft ratings can come from published course lists, but they go in only after you've signed off.
 
 Null means not published or not determined. Zero means the program genuinely doesn't cover it. Keep those distinct; the heatmap renders them differently and the distinction is the whole point of the white-space read.
 

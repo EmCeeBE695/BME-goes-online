@@ -265,7 +265,7 @@ details.listview ol { margin: 6px 0 0; padding-left: 20px; columns: 2 280px; }
     <div class="top-row">
       <div>
         <h1>Online BME Master's Landscape</h1>
-        <p class="sub" id="subline">Built from the landscape scan (September 2026). Nothing here comes from outside the scan.</p>
+        <p class="sub" id="subline">Built from the landscape scan (refreshed November 2026). Nothing here comes from outside the scan.</p>
       </div>
       <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch between light and dark mode">Light / dark</button>
     </div>
@@ -362,15 +362,18 @@ const DELIVERY = { "in-house": "Built in-house by the university", "OPM": "Outsi
 const STATUS = {
   "linked":      { name: "Linked", text: "Read on an official or named page, and the link is given." },
   "second-pass": { name: "Second pass", text: "Came from the expanded research report, which cited official pages, but the link was not carried into the scan. Confirm before using outside this office." },
-  "aggregator":  { name: "Aggregator only", text: "Rests on an aggregator listing, not an official page. Treat as unconfirmed." }
+  "aggregator":  { name: "Aggregator only", text: "Rests on an aggregator listing, not an official page. Treat as unconfirmed." },
+  "unverified":  { name: "Unverified", text: "The scan could not confirm this on any official page it read (for example, a headline only, or official pages that don't say it is online). Do not use outside this office." }
 };
+const ADMISSION = { "admitting": "Admitting", "not-admitting": "Not admitting", "announced": "Announced, not yet running", "unknown": "Not determined" };
+const FULLTIME = { "yes": "Yes", "no": "No, part-time by design", "unknown": "Not determined" };
 // Price bands as named in the scan (section 5, "Price bands").
 const BANDS = [
   { id: "low",     label: "public low-cost",   lo: 22000, hi: 35000 },
   { id: "mid",     label: "middle",            lo: 39000, hi: 47000 },
   { id: "premium", label: "private premium",   lo: 56000, hi: 89000 }
 ];
-// FDA AI-enabled device list counts, as given in the scan (section 6).
+// FDA AI-enabled device list counts, as given in the scan (section 7).
 const FDA = [
   { when: "Oct 2023",     t: Date.UTC(2023, 9, 1),  n: 692 },
   { when: "Mar 2024",     t: Date.UTC(2024, 2, 1),  n: 882 },
@@ -410,6 +413,11 @@ const NP = "not published";
 function depthText(v) { return v == null ? "not stated in the scan" : DEPTH_WORDS[v]; }
 function depthClass(v) { return v == null ? "dn" : "d" + v; }
 function depthGlyph(v) { return v == null ? "?" : String(v); }
+function tierList(p) {
+  if (!p.costByTier || typeof p.costByTier !== "object") return null;
+  const e = Object.entries(p.costByTier);
+  return e.length ? e.map(([k, v]) => k + ": " + money(v)).join("; ") : null;
+}
 
 /* ---------- state ---------- */
 const S = {
@@ -459,6 +467,14 @@ function validate(data) {
     for (const k of ["credits", "courses", "totalCost", "costHigh", "perCredit"]) {
       if (p[k] != null && typeof p[k] !== "number") problems.push(tag + " has a non-number in " + k + ".");
     }
+    if (p.status != null && !(p.status in STATUS)) problems.push(tag + " has an unknown status: " + p.status + ".");
+    if (p.admissionStatus != null && !(p.admissionStatus in ADMISSION)) problems.push(tag + " has an unknown admissionStatus: " + p.admissionStatus + ".");
+    if (p.fullTimeFeasible != null && !(p.fullTimeFeasible in FULLTIME)) problems.push(tag + " has an unknown fullTimeFeasible: " + p.fullTimeFeasible + ".");
+    if (p.costByTier != null) {
+      if (typeof p.costByTier !== "object" || Array.isArray(p.costByTier)) problems.push(tag + " has a costByTier that is not a list of named prices.");
+      else for (const [k, v] of Object.entries(p.costByTier)) if (typeof v !== "number") problems.push(tag + " has a non-number price for “" + k + "” in costByTier.");
+    }
+    if (p.lastVerified != null && !/^\d{4}-\d{2}-\d{2}$/.test(p.lastVerified)) problems.push(tag + " has a lastVerified that is not a date like 2026-11-30.");
   });
   return problems;
 }
@@ -527,7 +543,7 @@ function start(data) {
   const pick = ["purdue-weldon-ms-bme", "case-western-ms-bme"].filter(i => byId.has(i));
   S.compare = ["mock", pick[0] || null, pick[1] || null];
 
-  $("#subline").textContent = "Built from the landscape scan (September 2026). Nothing here comes from outside the scan. " +
+  $("#subline").textContent = "Built from the landscape scan (refreshed 30 November 2026). Nothing here comes from outside the scan. " +
     data.length + " entries in data.json: " + S.progs.length + " programs in the heatmap and " + S.absent.length + " checked with no online program.";
   $("#tabs").hidden = false;
   buildFilters();
@@ -733,6 +749,7 @@ function renderHeatmap() {
             el("span", { class: "chip" }, CATS[p.category]),
             p.format ? el("span", { class: "chip" }, FORMATS[p.format] || p.format) : null,
             closed ? el("span", { class: "chip warn" }, "Not admitting") : null,
+            p.admissionStatus === "announced" ? el("span", { class: "chip" }, "Announced") : null,
             p.status !== "linked" ? el("span", { class: "chip" }, STATUS[p.status] ? STATUS[p.status].name : p.status) : null))),
       el("td", { class: "costtd" }, p.totalCost != null ? money(p.totalCost) : el("span", { class: "np" }, NP)),
       FIELDS.map(f => {
@@ -803,9 +820,10 @@ function openPanel(id) {
     el("h2", { id: "panelTitle", text: p.university }),
     el("p", { class: "sub", text: p.name }),
     el("div", { class: "statusbox" }, el("b", { text: "Verification: " + st.name }), st.text),
-    p.admitting === false ? el("div", { class: "statusbox" }, el("b", { text: "Not admitting" }), "The scan reports this program is not currently admitting students. It is left out of cost views and scoring.") : null,
+    p.admitting === false ? el("div", { class: "statusbox" }, el("b", { text: "Not admitting" }), "The scan reports this program is not currently admitting students. It is left out of cost views and scoring.") : "",
     el("dl", { class: "fields" },
       dd("Source link", isUrl(p.sourceUrl) ? el("a", { href: p.sourceUrl, target: "_blank", rel: "noopener noreferrer" }, "Open the page the scan cites") : el("span", { class: "muted" }, "none given in the scan")),
+      dd("Last checked", p.lastVerified ? p.lastVerified : el("span", { class: "muted" }, "carried forward from the September 2026 scan")),
       dd("Category", CATS[p.category]),
       dd("Degree", nv(p.degree)),
       dd("Format", p.format ? (FORMATS[p.format] || p.format) : el("span", { class: "muted" }, "not stated")),
@@ -813,11 +831,14 @@ function openPanel(id) {
       dd("Courses", nv(p.courses)),
       dd("Total cost", p.totalCost == null ? el("span", { class: "muted" }, NP) : money(p.totalCost) + (p.costNote ? " (" + p.costNote + ")" : "")),
       p.costHigh != null ? dd("Higher-tier total", money(p.costHigh)) : null,
+      tierList(p) ? dd("Prices by tier", tierList(p)) : null,
       dd("Per credit", nv(p.perCredit, money)),
-      dd("Cost year", p.costYear ? p.costYear : el("span", { class: "muted" }, "not stated")),
+      dd("Cost year", p.costYear ? p.costYear : el("span", { class: "muted" }, "not checked")),
+      isUrl(p.costSourceUrl) && p.costSourceUrl !== p.sourceUrl ? dd("Cost source", el("a", { href: p.costSourceUrl, target: "_blank", rel: "noopener noreferrer" }, "Open the tuition page the scan cites")) : null,
       dd("Who runs it", DELIVERY[p.deliveryModel] || nv(p.deliveryModel)),
       dd("Launch", nv(p.launch)),
-      dd("Admitting", p.admitting == null ? "n/a" : (p.admitting ? "Yes" : "No")),
+      dd("Admitting", p.admissionStatus ? ADMISSION[p.admissionStatus] : (p.admitting == null ? "n/a" : (p.admitting ? "Yes" : "No"))),
+      p.category !== "absent" ? dd("Full-time pace possible", p.fullTimeFeasible ? FULLTIME[p.fullTimeFeasible] : el("span", { class: "muted" }, "not determined")) : null,
       dd("Location", (p.city || p.state) ? [p.city, p.state].filter(Boolean).join(", ") : el("span", { class: "muted" }, "not stated")),
       dd("Notes", p.notes ? p.notes : el("span", { class: "muted" }, "none"))),
     el("h3", { text: "Topic depth (0 to 3)" }),
@@ -1034,7 +1055,8 @@ function renderCompare() {
   row("Courses", it => it.isMock ? na : val(it.courses));
   row("Who runs it", it => it.isMock ? na : (DELIVERY[it.deliveryModel] || val(it.deliveryModel)));
   row("Launch", it => it.isMock ? na : val(it.launch));
-  row("Admitting", it => it.admitting == null ? na : (it.admitting ? "Yes" : "No"));
+  row("Admitting", it => it.isMock ? na : (it.admissionStatus ? ADMISSION[it.admissionStatus] : (it.admitting == null ? na : (it.admitting ? "Yes" : "No"))));
+  row("Full-time pace possible", it => it.isMock ? na : (it.fullTimeFeasible ? FULLTIME[it.fullTimeFeasible] : na));
   row("Location", it => (it.city || it.state) ? [it.city, it.state].filter(Boolean).join(", ") : na);
   row("Verification", it => it.isMock ? na : (STATUS[it.status] ? STATUS[it.status].name : val(it.status)));
   row("Source", it => isUrl(it.sourceUrl) ? el("a", { href: it.sourceUrl, target: "_blank", rel: "noopener noreferrer" }, "Open page") : (it.isMock ? na : el("span", { class: "muted" }, "none given")));
@@ -1042,7 +1064,9 @@ function renderCompare() {
   row("Total cost", it => it.totalCost == null ? el("span", { class: "muted" }, NP) : money(it.totalCost) + (it.costNote ? " (" + it.costNote + ")" : ""));
   row("Higher-tier total", it => it.costHigh == null ? na : money(it.costHigh));
   row("Per credit", it => val(it.perCredit, money));
-  row("Cost year", it => it.isMock ? na : (it.costYear || el("span", { class: "muted" }, "not stated")));
+  row("Prices by tier", it => it.isMock ? na : (tierList(it) || na));
+  row("Cost year", it => it.isMock ? na : (it.costYear || el("span", { class: "muted" }, "not checked")));
+  row("Last checked", it => it.isMock ? na : (it.lastVerified || el("span", { class: "muted" }, "September 2026 scan")));
   sect("Topic depth (0 to 3, ? = not stated)");
   FIELDS.forEach(f => row(f.label, it => { const v = it.topicDepth[f.key]; return el("span", { class: "dchip " + depthClass(v), title: depthText(v) }, depthGlyph(v)); }));
   sect("Notes");
